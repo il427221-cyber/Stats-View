@@ -78,17 +78,40 @@ class StatsView @JvmOverloads constructor(
         if(data.isEmpty()) {
             return
         }
-        var startAngle = -180F
+        val totalSum = data.sum()
 
-        data.forEachIndexed {index, datum ->
-            val angle = datum * 360 / 2000
-            paint.color = colors.getOrElse(index) {generateRandomColor()}
-            canvas.drawArc(oval,startAngle,angle,false,paint)
-            startAngle += angle
+        if (totalSum == 0F) {
+            return
+        }
+
+        var startAngle = -90F
+        val pointRadius = 1F
+
+        data.forEachIndexed { index, datum ->
+                val angle = datum * 360 / totalSum
+                paint.color = colors.getOrElse(index) { generateRandomColor() }
+                canvas.drawArc(oval, startAngle, angle, false, paint)
+
+            if(index == 3){
+                val pointAngleDegrees = startAngle + angle
+
+                //Перевод градусов в радианы
+                val pointAngleRadians = Math.toRadians(pointAngleDegrees.toDouble())
+
+                //Горизонтальное смещение от центра
+                val pointX = center.x + radius * Math.cos(pointAngleRadians).toFloat()
+
+                //Вертикальное смещение от центра
+                val pointY = center.y + radius * Math.sin(pointAngleRadians).toFloat()
+
+                paint.color = colors.getOrElse(0) { generateRandomColor() }
+                canvas.drawCircle(pointX, pointY, pointRadius, paint)
+            }
+                startAngle += angle
         }
 
         canvas.drawText(
-            "%.2f%%".format(data.sum() * 100 / 2000),
+            "%.2f%%".format(data.sum() * 100 / totalSum),
             center.x,
             center.y + textPaint.textSize / 4,
             textPaint
