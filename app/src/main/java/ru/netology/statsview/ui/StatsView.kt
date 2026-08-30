@@ -1,5 +1,7 @@
 package ru.netology.statsview.ui
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -7,6 +9,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.core.content.withStyledAttributes
 import ru.netology.statsview.R
 import ru.netology.statsview.utils.AndroidUtils
@@ -20,52 +23,57 @@ class StatsView @JvmOverloads constructor(
     defStyleRes: Int = 0,
     ): View(context, attributeSet, defStyleAttr, defStyleRes) {
 
-        private var textSize = AndroidUtils.dp(context, 20).toFloat()
-        private var lineWidth = AndroidUtils.dp(context, 5)
-        private var colors = emptyList<Int>()
+    private var textSize = AndroidUtils.dp(context, 20).toFloat()
+    private var lineWidth = AndroidUtils.dp(context, 5)
+    private var colors = emptyList<Int>()
 
-        init{
-            context.withStyledAttributes(attributeSet,R.styleable.StatsView) {
-                textSize = getDimension(R.styleable.StatsView_textSize, textSize)
-                lineWidth = getDimension(R.styleable.StatsView_lineWidth, lineWidth.toFloat()).toInt()
+    init {
+        context.withStyledAttributes(attributeSet, R.styleable.StatsView) {
+            textSize = getDimension(R.styleable.StatsView_textSize, textSize)
+            lineWidth = getDimension(R.styleable.StatsView_lineWidth, lineWidth.toFloat()).toInt()
 
-                colors = listOf(
+            colors = listOf(
                 getColor(R.styleable.StatsView_color1, generateRandomColor()),
                 getColor(R.styleable.StatsView_color2, generateRandomColor()),
                 getColor(R.styleable.StatsView_color3, generateRandomColor()),
                 getColor(R.styleable.StatsView_color4, generateRandomColor())
-                )
-            }
+            )
         }
-
+    }
     var data: List<Float> = emptyList()
         set(value) {
             field = value
             invalidate()
+            update()
         }
     private var radius = 0F
     private var center = PointF()
     private var oval = RectF()
     private val paint = Paint(
         Paint.ANTI_ALIAS_FLAG
-    ).apply{
+    ).apply {
         strokeWidth = lineWidth.toFloat()
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
     }
-
     private val textPaint = Paint(
         Paint.ANTI_ALIAS_FLAG
-    ).apply{
+    ).apply {
         textSize = this@StatsView.textSize
         style = Paint.Style.FILL
         textAlign = Paint.Align.CENTER
     }
+    private var progress: Float = 0F
+        set(value) {
+            field = value
+            invalidate() // Перерисовка View при каждом изменении прогресса
+        }
+    private var animator: ValueAnimator? = null
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        radius = min(w,h) / 2F - lineWidth
-        center = PointF(w / 2F,h / 2F)
+        radius = min(w, h) / 2F - lineWidth
+        center = PointF(w / 2F, h / 2F)
         oval = RectF(
             center.x - radius,
             center.y - radius,
@@ -73,9 +81,29 @@ class StatsView @JvmOverloads constructor(
             center.y + radius
         )
     }
+    private fun update() {
+        animator?.cancel()
+        progress = 0F
 
+        //Создает анимацию постепенного появления View
+        animator = ValueAnimator.ofFloat(0F, 1F).apply {
+            addUpdateListener { anim ->
+                progress = anim.animatedValue as Float
+            }
+            duration = 2500L
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        animator?.cancel()
+    }
+
+    @SuppressLint("DrawAllocation")
     override fun onDraw(canvas: Canvas) {
-        if(data.isEmpty()) {
+        if (data.isEmpty()) {
             return
         }
         val totalSum = data.sum()
@@ -84,31 +112,28 @@ class StatsView @JvmOverloads constructor(
             return
         }
 
+        canvas.save() // Сохраняем текущее состояние Canvas
+        val rotationAngle = 360F * progress
+        canvas.rotate(rotationAngle, center.x, center.y)
+
         var startAngle = -90F
         val pointRadius = 1F
 
         data.forEachIndexed { index, datum ->
-                val angle = datum * 360 / totalSum
-                paint.color = colors.getOrElse(index) { generateRandomColor() }
-                canvas.drawArc(oval, startAngle, angle, false, paint)
-
-            if(index == 3){
-                val pointAngleDegrees = startAngle + angle
-
-                //Перевод градусов в радианы
-                val pointAngleRadians = Math.toRadians(pointAngleDegrees.toDouble())
-
-                //Горизонтальное смещение от центра
-                val pointX = center.x + radius * Math.cos(pointAngleRadians).toFloat()
-
-                //Вертикальное смещение от центра
-                val pointY = center.y + radius * Math.sin(pointAngleRadians).toFloat()
-
-                paint.color = colors.getOrElse(0) { generateRandomColor() }
-                canvas.drawCircle(pointX, pointY, pointRadius, paint)
-            }
-                startAngle += angle
+            val angle = datum * 360 / totalSum
+            paint.color = colors.getOrElse(index) { generateRandomColor() }
+            val sweepAngle = angle * progress
+            val currentRadius = radius * progress
+            val currentOval = RectF(
+                center.x - currentRadius,
+                center.y - currentRadius,
+                center.x + currentRadius,
+                center.y + currentRadius
+            )
+            canvas.drawArc(currentOval, startAngle, sweepAngle, false, paint)
+            startAngle += angle
         }
+        canvas.restore() // Восстанавливаем Canvas в состояние до поворота
 
         canvas.drawText(
             "%.2f%%".format(data.sum() * 100 / totalSum),
@@ -116,6 +141,25 @@ class StatsView @JvmOverloads constructor(
             center.y + textPaint.textSize / 4,
             textPaint
         )
+
+        if (progress >= 0.99F && data.size >= 4) { // Проверяем, что данные есть
+            var currentAngleSum = -90F // Начинаем с угла первой дуги (-90 градусов)
+
+            // Считаем сумму углов первых трёх дуг, чтобы найти Начало четвертой дуги
+            for (i in 0 until 3) { // Проходим по дугам с индексом 0, 1, 2
+                // Теперь currentAngleSum - это Начальный угол четвертой дуги.
+                currentAngleSum += data[i] * 360F / totalSum
+            }
+            // Прибавляем полную длину четвёртой дуги, чтобы получить её конец.
+            val pointAngleDegrees = currentAngleSum + data[3] * 360F / totalSum
+
+            val pointAngleRadians = Math.toRadians(pointAngleDegrees.toDouble())
+            val pointX = center.x + radius * Math.cos(pointAngleRadians).toFloat()
+            val pointY = center.y + radius * Math.sin(pointAngleRadians).toFloat()
+
+            paint.color = colors.getOrElse(0) { generateRandomColor() }
+            canvas.drawCircle(pointX, pointY, pointRadius, paint)
+        }
     }
     private fun generateRandomColor(): Int = Random.nextInt(0xFF000000.toInt(), 0xFFFFFFFF.toInt())
 }

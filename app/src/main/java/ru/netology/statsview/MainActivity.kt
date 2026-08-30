@@ -1,6 +1,7 @@
 package ru.netology.statsview
 
 import android.os.Bundle
+import android.view.animation.AnimationUtils
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -17,7 +18,8 @@ class MainActivity : AppCompatActivity() {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
-        findViewById<StatsView>(R.id.statsView).data = listOf(
+        val view = findViewById<StatsView>(R.id.statsView)
+            view.data = listOf(
             500F,
             500F,
             500F,
